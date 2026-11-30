@@ -565,12 +565,17 @@ flowchart TB
     QA --> GATE{"Approval Gate<br/>(ADO Environment: pd)"}
     GATE -->|Approved| PROD["Stage 4: Deploy to Prod<br/>(ADF Prod)"]
 ```
+
+---
+
 ## 8.2 Preparing QA & Prod Environments in Azure
 * **Industry Standard:** Base infrastructure (Data Factory, ADLS Gen2, Key Vault) is created **once** per environment (`dev`, `qa`, `prod`) at project start, while CI/CD pipelines deploy the **ADF objects/code** into them every week.
 * In both **`adf-cicd-qa`** and **`adf-cicd-prod`** Resource Groups, create:
-  1. **Data Factory** (`adf-ansh-qa`, `adf-ansh-pd`)
-  2. **ADLS Gen2** (`storageanshqa`, `storageanshpd`) → assign **`Storage Blob Data Contributor`** to the environment's ADF System-Assigned Managed Identity.
-  3. **Key Vault** (`key-ansh-qa`, `key-ansh-pd`) → switch Access Configuration to **`Vault access policy`** and assign **`Key Vault Administrator`** to the environment's ADF System-Assigned Managed Identity.
+  1. **Data Factory** (`adf-qa`, `adf-pd`)
+  2. **ADLS Gen2** (`storageqa`, `storagepd`) → assign **`Storage Blob Data Contributor`** to the environment's ADF System-Assigned Managed Identity.
+  3. **Key Vault** (`key-qa`, `key-pd`) → switch Access Configuration to **`Vault access policy`** and assign **`Key Vault Administrator`** to the environment's ADF System-Assigned Managed Identity.
+
+---
 
 ## 8.3 Pre- & Post-Deployment Script (`PrePostDeploymentScript.ps1`)
 * A **single** Microsoft-provided PowerShell script automatically included in your CI `ArmTemplate` artifact.
@@ -578,6 +583,8 @@ flowchart TB
 * **How it runs:** Executed **twice** around the ARM deployment using different flags:
   1. **Pre-Deployment (`-predeployment $true`):** Stops all running ADF triggers before deploying.
   2. **Post-Deployment (`-predeployment $false -deleteDeployment $true`):** Deletes removed/orphaned ADF objects and restarts **only** the triggers that were previously running.
+
+---
 
 ## 8.4 Variable Groups & Service Connection
 
@@ -591,12 +598,16 @@ flowchart TB
   * You can scope it to **all resource groups** in the subscription (easier to manage expiries) or **fine-grain** it to specific resource groups by assigning the **`Contributor`** role in IAM.
   * Name example: `adf-azure-service-connection`.
 
+---
+
 ## 8.5 Overriding ARM Parameters (Environment JSON Files)
 * **The Problem:** The generated `ARMTemplateParametersForFactory.json` contains **Dev** resource URLs. Deploying it directly to QA would cause QA ADF to point to the **Dev** Data Lake and **Dev** Key Vault.
 * **Best Practice:** Instead of passing dozens of inline CLI override arguments, create a **`cicd/arm_params/`** folder in your repo with one JSON file per environment (copied from `ARMTemplateParametersForFactory.json`):
   * `cicd/arm_params/dev.json` → Dev resource names
   * `cicd/arm_params/qa.json` → QA resource names
   * `cicd/arm_params/pd.json` → Prod resource names
+
+---
 
 ## 8.6 Building the Reusable CD Template (`cicd/cd_deploy.yml`)
 Create a modular child template `cicd/cd_deploy.yml` that accepts parameters: `data_factory`, `resource_group`, `subscription_id`, `azure_resource_manager_connection`, and **`environment`** (`dev`, `qa`, or `pd`).
@@ -610,19 +621,26 @@ Create a modular child template `cicd/cd_deploy.yml` that accepts parameters: `d
 | **Runtime Variable** | `$(variable_name)` | Evaluated **at** runtime. Used for values loaded from Variable Groups. |
 
 ### The 4 Tasks Inside `cd_deploy.yml`
+
 ```mermaid
 flowchart LR
     D1["1. DownloadPipelineArtifact@2<br/>Get ArmTemplate"] --> D2["2. AzurePowerShell@5<br/>Pre-Deploy (Stop Triggers)"]
     D2 --> D3["3. ARM Template Deploy@3<br/>Mode: Incremental"]
     D3 --> D4["4. AzurePowerShell@5<br/>Post-Deploy (Cleanup & Start Triggers)"]
 ```
+
 1. **Download Artifact (`DownloadPipelineArtifact@2`):** Downloads `ArmTemplate` into `$(Pipeline.Workspace)/ArmTemplate`.
-2. **Stop Triggers (`AzurePowerShell@5`):** Runs `PrePostDeploymentScript.ps1` with `-predeployment $true`. 3. **Deploy ARM Template (`AzureResourceManagerTemplateDeployment@3`):** * Uses the **ARM Task** (recommended over Azure CLI for ADF due to better compatibility with Microsoft's pre/post scripts). * **`csmFile`:** `$(Pipeline.Workspace)/ArmTemplate/ARMTemplateForFactory.json`
+2. **Stop Triggers (`AzurePowerShell@5`):** Runs `PrePostDeploymentScript.ps1` with `-predeployment $true`.
+3. **Deploy ARM Template (`AzureResourceManagerTemplateDeployment@3`):**
+   * Uses the **ARM Task** (recommended over Azure CLI for ADF due to better compatibility with Microsoft's pre/post scripts).
+   * **`csmFile`:** `$(Pipeline.Workspace)/ArmTemplate/ARMTemplateForFactory.json`
    * **`csmParametersFile`:** `$(Build.Repository.LocalPath)/cicd/arm_params/${{ parameters.environment }}.json`
    * **`deploymentMode: Incremental`** *(CRITICAL: Never use `Complete`—`Complete` deletes any other resources in the Resource Group that aren't in the ARM template!)*
-4. **Cleanup & Start Triggers (`AzurePowerShell@5`):** Runs `PrePostDeploymentScript.ps1` with `-predeployment $false -deleteDeployment$true`.
+4. **Cleanup & Start Triggers (`AzurePowerShell@5`):** Runs `PrePostDeploymentScript.ps1` with `-predeployment $false -deleteDeployment $true`.
 
 > **Security vs. Automation (`params.json`):** In QA/Prod, `params.json` is uploaded **manually** to the ADLS `parameters` container by a senior developer rather than via CI/CD—because a single accidental typo in a parameter file can break Production.
+
+---
 
 ## 8.7 Production Approval Gate & Deployment Jobs
 To pause Production deployment until a manager/QA reviewer approves:
@@ -636,6 +654,8 @@ To pause Production deployment until a manager/QA reviewer approves:
      * `dependsOn: Deploy_QA` (ensures Prod only runs after QA succeeds).
      * `deployment:` job targeting `environment: pd` with `strategy: runOnce: deploy: steps:` calling `cd_deploy.yml`.
 
+---
+
 ## 8.8 End-to-End Automated CI/CD Execution
 1. Update `cicd_pipeline.yml` to **`trigger: main`** (removing the temporary test typo).
 2. In Dev ADF Studio, create a new **Feature Branch** → add a test pipeline & turn on the schedule trigger.
@@ -644,6 +664,232 @@ To pause Production deployment until a manager/QA reviewer approves:
    * Merging into `main` automatically triggers the pipeline.
    * **Build ARM Template** runs → **Deploy to Dev** & **Deploy to QA** run → pipeline **pauses at `pd` Approval Gate** (`1 check in progress`).
    * Approver clicks **Review → Approve** → **Deploy to Prod** completes, with all Linked Services pointing to Prod resources and triggers automatically started.
+
+---
+
+## 8.9 Exact Code Files Created in Topic 8 (CD Pipeline)
+
+### 1. Environment Parameter Files (`cicd/arm_params/`)
+
+#### `cicd/arm_params/dev.json`
+```json
+{
+    "$schema": "[https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#](https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#)",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "factoryName": {
+            "value": "adf-dev"
+        },
+        "ls_adls_properties_typeProperties_url": {
+            "value": "[https://storagedev.dfs.core.windows.net/](https://storagedev.dfs.core.windows.net/)"
+        },
+        "ls_keyvault_properties_typeProperties_baseUrl": {
+            "value": "[https://key-dev.vault.azure.net/](https://key-dev.vault.azure.net/)"
+        },
+        "ls_http_properties_typeProperties_url": {
+            "value": "[https://raw.githubusercontent.com](https://raw.githubusercontent.com)"
+        }
+    }
+}
+```
+
+#### `cicd/arm_params/qa.json`
+```json
+{
+    "$schema": "[https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#](https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#)",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "factoryName": {
+            "value": "adf-qa"
+        },
+        "ls_adls_properties_typeProperties_url": {
+            "value": "[https://storageqa.dfs.core.windows.net/](https://storageqa.dfs.core.windows.net/)"
+        },
+        "ls_keyvault_properties_typeProperties_baseUrl": {
+            "value": "[https://key-qa.vault.azure.net/](https://key-qa.vault.azure.net/)"
+        },
+        "ls_http_properties_typeProperties_url": {
+            "value": "[https://raw.githubusercontent.com](https://raw.githubusercontent.com)"
+        }
+    }
+}
+```
+
+#### `cicd/arm_params/pd.json`
+```json
+{
+    "$schema": "[https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#](https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#)",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "factoryName": {
+            "value": "adf-pd"
+        },
+        "ls_adls_properties_typeProperties_url": {
+            "value": "[https://storagepd.dfs.core.windows.net/](https://storagepd.dfs.core.windows.net/)"
+        },
+        "ls_keyvault_properties_typeProperties_baseUrl": {
+            "value": "[https://key-pd.vault.azure.net/](https://key-pd.vault.azure.net/)"
+        },
+        "ls_http_properties_typeProperties_url": {
+            "value": "[https://raw.githubusercontent.com](https://raw.githubusercontent.com)"
+        }
+    }
+}
+```
+
+---
+
+### 2. `cicd/cd_deploy.yml` *(Reusable Child Template for Dev, QA, and Prod)*
+```yaml
+parameters:
+  - name: data_factory
+    type: string
+  - name: resource_group
+    type: string
+  - name: subscription_id
+    type: string
+  - name: azure_resource_manager_connection
+    type: string
+  - name: environment
+    type: string
+
+steps:
+  # 1. Download the ArmTemplate artifact produced by the CI Build stage
+  - task: DownloadPipelineArtifact@2
+    inputs:
+      artifact: 'ArmTemplate'
+      path: '$(Pipeline.Workspace)/ArmTemplate'
+    displayName: 'Download ARM Template Artifact'
+
+  # 2. Pre-Deployment: Stop any active ADF triggers before deploying
+  - task: AzurePowerShell@5
+    inputs:
+      azureSubscription: '${{ parameters.azure_resource_manager_connection }}'
+      ScriptType: 'FilePath'
+      ScriptPath: '$(Pipeline.Workspace)/ArmTemplate/PrePostDeploymentScript.ps1'
+      ScriptArguments: '-armTemplate "$(Pipeline.Workspace)/ArmTemplate/ARMTemplateForFactory.json" -ResourceGroupName "${{ parameters.resource_group }}" -DataFactoryName "${{ parameters.data_factory }}" -predeployment $true -deleteDeployment$false'
+      azurePowerShellVersion: 'LatestVersion'
+    displayName: 'Stop ADF Triggers (Pre-Deployment)'
+
+  # 3. Deploy the ARM Template using the environment-specific parameter file
+  - task: AzureResourceManagerTemplateDeployment@3
+    inputs:
+      deploymentScope: 'Resource Group'
+      azureResourceManagerConnection: '${{ parameters.azure_resource_manager_connection }}'
+      subscriptionId: '${{ parameters.subscription_id }}'
+      action: 'Create Or Update Resource Group'
+      resourceGroupName: '${{ parameters.resource_group }}'
+      location: 'East US' # Replace with your Resource Group's Azure region
+      templateLocation: 'Linked artifact'
+      csmFile: '$(Pipeline.Workspace)/ArmTemplate/ARMTemplateForFactory.json'
+      csmParametersFile: '$(Build.Repository.LocalPath)/cicd/arm_params/${{ parameters.environment }}.json'
+      deploymentMode: 'Incremental' # NEVER use Complete
+    displayName: 'Deploy ADF ARM Template'
+
+  # 4. Post-Deployment: Delete removed ADF objects & restart previously active triggers
+  - task: AzurePowerShell@5
+    inputs:
+      azureSubscription: '${{ parameters.azure_resource_manager_connection }}'
+      ScriptType: 'FilePath'
+      ScriptPath: '$(Pipeline.Workspace)/ArmTemplate/PrePostDeploymentScript.ps1'
+      ScriptArguments: '-armTemplate "$(Pipeline.Workspace)/ArmTemplate/ARMTemplateForFactory.json" -ResourceGroupName "${{ parameters.resource_group }}" -DataFactoryName "${{ parameters.data_factory }}" -predeployment $false -deleteDeployment$true'
+      azurePowerShellVersion: 'LatestVersion'
+    displayName: 'Cleanup & Start ADF Triggers (Post-Deployment)'
+```
+
+---
+
+### 3. `cicd/cicd_pipeline.yml` *(Complete Parent Orchestrator — CI + CD + Approval Gate)*
+```yaml
+trigger:
+  - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+  # ========================
+  # STAGE 1: CI BUILD
+  # ========================
+  - stage: Build_ARM_Template
+    displayName: 'Build ARM Template'
+    variables:
+      - group: dev_group
+    jobs:
+      - job: Build_ARM
+        displayName: 'Build ARM Template'
+        steps:
+          - template: ci_build.yml
+            parameters:
+              data_factory: $(data_factory)
+              resource_group: $(resource_group)
+              subscription_id: $(subscription_id)
+
+  # ========================
+  # STAGE 2: DEPLOY TO DEV
+  # ========================
+  - stage: Deploy_Dev
+    displayName: 'Deploy to Dev'
+    dependsOn: Build_ARM_Template
+    variables:
+      - group: dev_group
+    jobs:
+      - job: Deploy_Dev_Job
+        displayName: 'Deploy to Dev ADF'
+        steps:
+          - template: cd_deploy.yml
+            parameters:
+              data_factory: $(data_factory)
+              resource_group: $(resource_group)
+              subscription_id: $(subscription_id)
+              azure_resource_manager_connection: 'adf-azure-service-connection'
+              environment: 'dev'
+
+  # ========================
+  # STAGE 3: DEPLOY TO QA
+  # ========================
+  - stage: Deploy_QA
+    displayName: 'Deploy to QA'
+    dependsOn: Build_ARM_Template
+    variables:
+      - group: qa_group
+    jobs:
+      - job: Deploy_QA_Job
+        displayName: 'Deploy to QA ADF'
+        steps:
+          - template: cd_deploy.yml
+            parameters:
+              data_factory: $(data_factory)
+              resource_group: $(resource_group)
+              subscription_id: $(subscription_id)
+              azure_resource_manager_connection: 'adf-azure-service-connection'
+              environment: 'qa'
+
+  # ========================
+  # STAGE 4: DEPLOY TO PROD (WITH APPROVAL GATE)
+  # ========================
+  - stage: Deploy_Prod
+    displayName: 'Deploy to Prod'
+    dependsOn: Deploy_QA
+    variables:
+      - group: prod_group
+    jobs:
+      - deployment: Deploy_Prod_Job # Must be a 'deployment' job to use ADO Environments
+        displayName: 'Deploy to Prod ADF'
+        environment: 'pd' # Links to Pipelines -> Environments -> pd (Approval Gate)
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self # Ensures cicd/arm_params/pd.json is available
+                - template: cd_deploy.yml
+                  parameters:
+                    data_factory: $(data_factory)
+                    resource_group: $(resource_group)
+                    subscription_id: $(subscription_id)
+                    azure_resource_manager_connection: 'adf-azure-service-connection'
+                    environment: 'pd'
+```
 
 # Azure Data Factory CI/CD — Quick Summary (End-to-End)
 
