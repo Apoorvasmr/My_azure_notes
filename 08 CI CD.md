@@ -421,7 +421,13 @@ Before writing YAML, Ansh sets up the repo using industry best practices:
 * Works just like Python's `requirements.txt` (`pip install`).
 * **Where to place it:** Always in the **root directory** of your repo (standard Node.js practice), containing `@microsoft/azure-data-factory-utilities`.
 
-### System Variable: `$(Build.Repository.LocalPath)` * A built-in Azure DevOps variable that points to the **exact root folder on the agent VM** where ADO cloned your Git repository. * We pass this as `workingDir` so the agent knows where `package.json` and your ADF folders (`pipeline/`, `dataset/`, etc.) are located.  ### The 5 Tasks Executed in Order: 1. **Install Node.js (`UseNode@1`):** The Microsoft-hosted agent VM is blank—it doesn't have Node installed. This installs Node (`18.x` or `20.x`) so we can run `npm`. 2. **Install npm Package (`Npm@1` → `command: install`):** Reads `package.json` from `$(Build.Repository.LocalPath)` and downloads `@microsoft/azure-data-factory-utilities` onto the agent VM.
+### System Variable: `$(Build.Repository.LocalPath)`
+* A built-in Azure DevOps variable that points to the exact root folder on the agent VM where ADO cloned your Git repository.
+* We pass this as `workingDir` so the agent knows where `package.json` and your ADF folders (`pipeline/`, `dataset/`, etc.) are located.
+
+### The 5 Tasks Executed in Order:
+1. **Install Node.js (`UseNode@1`):** The Microsoft-hosted agent VM is blank—it doesn't have Node installed. This installs Node (`18.x` or `20.x`) so we can run `npm`.
+2. **Install npm Package (`Npm@1` → `command: install`):** Reads `package.json` from `$(Build.Repository.LocalPath)` and downloads `@microsoft/azure-data-factory-utilities` onto the agent VM.
 3. **Validate ARM Template (`Npm@1` → `run build validate`):**
    * Validates all ADF JSON files against your `subscription_id`, `resource_group`, and `data_factory` parameters before building.
    * **CRITICAL GOTCHA (The Trailing Space):** Even though your ADF folders sit directly in the root (no subfolder), you **must put a slash followed by a space** (`$(Build.Repository.LocalPath)/ `) before `/subscriptions/...`. Missing that space causes validation errors.
