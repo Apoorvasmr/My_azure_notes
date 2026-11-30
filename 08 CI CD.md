@@ -1,5 +1,33 @@
 # 1. Azure CI/CD Architecture
 
+```mermaid
+flowchart TB
+    subgraph CI ["CI"]
+        direction TB
+        GIT["GIT / DevOps"] --> LIVE["ADF LIVE MODE"]
+        LIVE --> ARM_DEV["ARM Template<br/>(Code behind ADF)"]
+        GIT --> MAIN["main"]
+
+        MAIN --> RAHUL["(Commits 1)"]
+        MAIN --> SAHIL["(Commits 2)"]
+
+        RAHUL --> MAIN_M["main<br/>(Merged)"]
+        SAHIL --> MAIN_M
+
+        MAIN_M --> PUB(["Publish"])
+        PUB -.->|Changes| LIVE
+    end
+
+    PUB --> ARM["ARM Template<br/>(IaC)"]
+
+    subgraph CD ["CD"]
+        direction TB
+        QA["ADF QA"] -->|approval| PROD["ADF PROD"]
+    end
+
+    ARM --> QA
+```
+
 ## 1.1 The Core Problem: Why Do We Need Git in ADF?
 * In real-world industry projects, **5 to 20+ developers** often work on the same Azure Data Factory (ADF) simultaneously.
 * Without version control, if multiple developers edit the same pipeline or create unsaved pipelines directly in ADF, it causes **conflicts**, overwrites, and broken workflows.
@@ -50,33 +78,3 @@ Even though ADF uses a drag-and-drop UI, everything you build is stored as **cod
 * **Approval Gate (Before Prod):**
   * Code is **never** deployed directly to Production without verification.
   * An **Approval Gate** pauses the CD pipeline until QA/business users verify the data and explicitly approve the release to **Prod ADF**.
-
-### Azure CI/CD Architecture
-
-```mermaid
-flowchart TB
-    subgraph CI ["CI"]
-        direction TB
-        GIT["GIT / DevOps"] --> LIVE["ADF LIVE MODE"]
-        LIVE --> ARM_DEV["ARM Template<br/>(Code behind ADF)"]
-        GIT --> MAIN["main"]
-
-        MAIN --> RAHUL["(Commits 1)"]
-        MAIN --> SAHIL["(Commits 2)"]
-
-        RAHUL --> MAIN_M["main<br/>(Merged)"]
-        SAHIL --> MAIN_M
-
-        MAIN_M --> PUB(["Publish"])
-        PUB -.->|Changes| LIVE
-    end
-
-    PUB --> ARM["ARM Template<br/>(IaC)"]
-
-    subgraph CD ["CD"]
-        direction TB
-        QA["ADF QA"] -->|approval| PROD["ADF PROD"]
-    end
-
-    ARM --> QA
-```
