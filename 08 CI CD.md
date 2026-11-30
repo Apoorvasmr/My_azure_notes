@@ -51,24 +51,32 @@ Even though ADF uses a drag-and-drop UI, everything you build is stored as **cod
   * Code is **never** deployed directly to Production without verification.
   * An **Approval Gate** pauses the CD pipeline until QA/business users verify the data and explicitly approve the release to **Prod ADF**.
 
-### Azure CI/CD Architecture Flow
+### Azure CI/CD Architecture
 
 ```mermaid
-flowchart LR
-    subgraph CI ["Continuous Integration (CI) - Dev Environment"]
+flowchart TB
+    subgraph CI ["CI"]
         direction TB
-        F1["Feature Branch<br/>(Dev 1)"] -->|Commit & Merge| MAIN["Main Branch<br/>(Source of Truth)"]
-        F2["Feature Branch<br/>(Dev 2)"] -->|Commit & Merge| MAIN
-        MAIN -->|Click Publish| LIVE["Dev ADF<br/>(Live Mode)"]
-        MAIN -->|Click Publish| ARM["ARM Templates<br/>(IaC / JSON)"]
+        GIT["GIT / DevOps"] --> LIVE["ADF LIVE MODE"]
+        LIVE --> ARM_DEV["ARM Template<br/>(Code behind ADF)"]
+        GIT --> MAIN["main"]
+
+        MAIN --> RAHUL["Feat/rahul<br/>(Commits)"]
+        MAIN --> SAHIL["Feat/sahil<br/>(Commits)"]
+
+        RAHUL --> MAIN_M["main<br/>(Merged)"]
+        SAHIL --> MAIN_M
+
+        MAIN_M --> PUB(["Publish"])
+        PUB -.->|Changes| LIVE
     end
 
-    subgraph CD ["Continuous Delivery (CD) - Higher Environments"]
+    PUB --> ARM["ARM Template<br/>(IaC)"]
+
+    subgraph CD ["CD"]
         direction TB
-        QA["QA ADF"] --> UAT["UAT & Business<br/>Verification"]
-        UAT --> GATE{"Approval Gate<br/>(Approved?)"}
-        GATE -->|Yes| PROD["Prod ADF"]
+        QA["ADF QA"] -->|approval| PROD["ADF PROD"]
     end
 
-    ARM -->|Deploy| QA
+    ARM --> QA
 ```
