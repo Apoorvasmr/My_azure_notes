@@ -109,9 +109,9 @@ Even though ADF uses a drag-and-drop UI, everything you build is stored as **cod
 
 ```mermaid
 flowchart LR
-    ADF["Azure Data Factory<br/>(adf-ansh-dev)<br/>+ System-Assigned Managed Identity"]
-    ADLS["Azure Data Lake Gen2<br/>(storageanshdev)<br/>Container: raw"]
-    KV["Azure Key Vault<br/>(key-ansh-dev)"]
+    ADF["Azure Data Factory<br/>(adf-dev)<br/>+ System-Assigned Managed Identity"]
+    ADLS["Azure Data Lake Gen2<br/>(storagedev)<br/>Container: raw"]
+    KV["Azure Key Vault<br/>(key-dev)"]
 
     ADF -->|"RBAC: Storage Blob Data Contributor"| ADLS
     ADF -->|"Vault Access Policy / IAM"| KV
