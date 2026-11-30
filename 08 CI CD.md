@@ -267,11 +267,11 @@ Production pipelines should be **dynamic** (not hardcoded/static). There are two
 {
   "params": [
     {
-      "source_url": "<relative_path>/bookings.csv",
+      "source_url": "Apoorvasmr/My_azure_notes/refs/heads/main/bookings.csv",
       "sink_file": "bookings.csv"
     },
     {
-      "source_url": "<relative_path>/passengers.csv",
+      "source_url": "Apoorvasmr/My_azure_notes/refs/heads/main/passengers.csv",
       "sink_file": "passengers.csv"
     }
   ]
@@ -316,3 +316,126 @@ flowchart LR
   3. Reviewer clicks **Approve** → **Complete**.
   4. Choose **Fast-forward merge** (cleanest merge strategy) and click **Complete merge**.
   5. **Post-merge behavior:** Azure DevOps automatically **deletes the feature branch** after merging. Refresh ADF Studio, select the existing **`main`** branch, and your pipeline, datasets, linked services, and trigger will now be in `main`.
+
+# 6. Generate ARM Templates Manually
+
+## 6.1 Before Clicking Publish
+* After merging your Pull Request into **`main`**, your pipeline, datasets, linked services, and trigger are now in the `main` branch.
+* However, if you switch to **ADF Live Mode**, it is still **empty**—merging into `main` only updates Git, not the live Data Factory.
+* **Why learn Manual Publish first?** Even though the industry is shifting toward automated CI pipelines, **~50% of real-world setups** still use the manual Publish button because it is simple and convenient for verifying changes before deployment.
+
+## 6.2 Manual Export vs. Clicking Publish
+* **Manual Export (`Manage → ARM template → Export ARM template`):** Downloads the ARM template JSON files to your **local machine** (you would then have to upload them to your Git repo manually).
+* **Publish Button (from `main` branch):** Performs the **exact same export automatically** behind the scenes and pushes the files directly into the Azure-managed **`adf_publish`** branch.
+
+### What Happens When You Click Publish?
+When you click **Publish** (from `main`) → **OK**, ADF performs **two actions**:
+1. **Deploys changes to Dev ADF Live Mode** (making your pipelines/triggers live in Dev).
+2. **Generates ARM Templates** and automatically creates/updates the **`adf_publish`** branch in Azure DevOps.
+
+```mermaid
+flowchart LR
+    MAIN["main branch<br/>(Merged Code)"] --> PUB(["Click Publish"])
+    PUB -->|"1. Deploy Changes"| LIVE["Dev ADF<br/>(Live Mode)"]
+    PUB -->|"2. Auto-Generate & Save"| ADFPUB["adf_publish branch<br/>(Azure-Managed)"]
+    ADFPUB --> FOLDER["Folder: adf-ansh-dev/"]
+    FOLDER --> F1["ARMTemplateForFactory.json<br/>(Full ADF Code)"]
+    FOLDER --> F2["ARMTemplateParametersForFactory.json<br/>(Environment Parameters)"]
+```
+
+## 6.3 Inside the `adf_publish` Branch
+After publishing, go to **Azure DevOps → Repos → Branches** and open the newly created **`adf_publish`** branch. Inside, you will find a folder named after your Data Factory (e.g., `adf-ansh-dev/`) containing:
+
+| File / Folder | Purpose & Explanation |
+| :--- | :--- |
+| **`ARMTemplateForFactory.json`** | **Main ARM Template.** Contains the complete JSON code representation of everything built in the ADF UI (pipelines, datasets, linked services, triggers) and references parameter placeholders. |
+| **`ARMTemplateParametersForFactory.json`** | **Parameters File.** Stores all environment-specific values (e.g., `factoryName`, Key Vault URL, ADLS Gen2 account URL, HTTP base URL). |
+| **`linkedTemplates/`** & **`globalParameters/`** | Auxiliary folders used automatically when an ADF project grows very large (exceeding single ARM template size limits). |
+
+## 6.4 Why the Parameters File Is the Backbone of CD
+* By default, `ARMTemplateParametersForFactory.json` holds values pointing strictly to your **Dev** resources (Dev Data Factory, Dev Key Vault, Dev Data Lake).
+* When deploying to **QA** or **Prod** in the CD pipeline, you **must override these parameters** so that QA and Prod Data Factories connect to their respective QA/Prod Key Vaults and Data Lakes instead of accidentally pointing back to Dev.
+
+# 7. Automate ARM Templates with CI Pipeline
+
+## 7.1 Why Automate CI?
+* Instead of manually clicking the **Publish** button in ADF Studio, modern industry teams automate ARM template generation using an **Azure DevOps CI YAML Pipeline**.
+* **How it works:** Uses a Microsoft-maintained **npm package** (**`@microsoft/azure-data-factory-utilities`**) running on Node.js to validate and export ARM templates automatically from your Git repo.
+
+## 7.2 CI/CD Agents & Requesting a Free Parallel Job
+* **Agent (CI/CD Agent):** A virtual machine (VM) that runs your YAML pipeline commands *(not an AI agent)*.
+* **Microsoft-Hosted Agent:** A fresh, temporary VM assigned from Microsoft's shared pool (e.g., `ubuntu-latest`). **Important:** Once the job finishes, the VM is **destroyed**—so you must publish your generated artifacts before the job ends.
+* **Self-Hosted Agent:** Your own dedicated VM/machine managed by your organization.
+
+### Requesting Free Parallelism (Required for New ADO Accounts)
+By default, new Azure DevOps accounts start with **0 free parallel jobs**.
+1. Search for **Azure DevOps Parallelism Request Form** and submit:
+   * Your account name & exact Azure email address.
+   * Your full ADO Organization URL (`https://dev.azure.com/<your-org>`).
+   * Project type: **Private**.
+2. Wait **24–48 hours** for approval.
+3. **Verify:** Go to **Organization Settings → Parallel jobs** → look for **1 parallel job (up to 1,800 minutes/month)**, which resets every month.
+
+## 7.3 Azure YAML Pipelines: Core Hierarchy
+* **YAML (`YAML Ain't Markup Language`):** A **declarative** configuration format (`.yml` / `.yaml`) where you define *what* you want to happen. **Strict indentation** (spaces, not tabs) is critical—one misplaced space breaks the pipeline.
+* **Automatic Checkout:** By default, Azure DevOps automatically clones (`checkout`) your linked Git repository onto the agent VM as the first step.
+
+```mermaid
+flowchart TB
+    PIPE["Azure YAML Pipeline<br/>(cicd_pipeline.yml)"] --> STAGE["Stage<br/>(1 Major Goal: e.g., Build / Deploy)"]
+    STAGE --> JOB["Job<br/>(Executed on an Agent VM: ubuntu-latest)"]
+    JOB --> STEP["Steps / Tasks<br/>(Small Commands: Install Node, Validate, Export, Publish)"]
+```
+
+| Component | Definition |
+| :--- | :--- |
+| **Stage** | Represents **one major goal** (e.g., Build ARM Template, Deploy to Dev, Deploy to QA). |
+| **Job** | A unit of work inside a stage, assigned to an **Agent** to execute. |
+| **Steps / Tasks** | Individual actions or commands inside a job (e.g., install Node, run `npm`, publish artifact). |
+
+## 7.4 Modular Repo Structure (Industry Best Practice)
+Never dump YAML files in the root directory or put CI and CD logic into one giant file. Use a **Parent-Child modular structure** inside a `cicd/` folder:
+
+| File Path | Role |
+| :--- | :--- |
+| **`package.json`** *(Repo Root)* | Declares the `@microsoft/azure-data-factory-utilities` npm package (similar to `requirements.txt` in Python). |
+| **`cicd/ci_build.yml`** *(Child Template)* | Contains the reusable **CI build steps** and accepts parameters (`data_factory`, `resource_group`, `subscription_id`). |
+| **`cicd/cicd_pipeline.yml`** *(Parent Orchestrator)* | Defines the trigger, agent pool, stages, variable groups, and calls `ci_build.yml`. |
+
+> **Dev Tips:**
+> * Temporarily disable the `main` **Branch Policy** while building/testing your YAML files (re-enable it afterward).
+> * Use a temporary typo like `trigger: mainn` while testing so commits don't auto-trigger the pipeline until you're ready.
+
+## 7.5 The 5 Tasks Inside `ci_build.yml`
+Uses the built-in ADO system variable **`$(Build.Repository.LocalPath)`**, which points to the root folder on the agent VM where your Git repo was cloned.
+
+```mermaid
+flowchart LR
+    T1["1. UseNode@1<br/>Install Node.js"] --> T2["2. Npm@1 (install)<br/>Install ADF Utilities"]
+    T2 --> T3["3. Npm@1 (validate)<br/>Validate ADF JSONs"]
+    T3 --> T4["4. Npm@1 (export)<br/>Export to ArmTemplate/"]
+    T4 --> T5["5. PublishPipelineArtifact@1<br/>Save Artifact to ADO"]
+```
+
+1. **Install Node.js (`UseNode@1`):** Installs Node (`18.x` or `20.x`) on the empty agent VM.
+2. **Install npm Packages (`Npm@1` → `install`):** Reads `package.json` from `$(Build.Repository.LocalPath)` and installs `azure-data-factory-utilities`.
+3. **Validate ARM Template (`Npm@1` → `run build validate`):** Validates your ADF JSON files against your `subscription_id`, `resource_group`, and `data_factory` parameters.
+4. **Export ARM Template (`Npm@1` → `run build export`):** Compiles your ADF code into ARM templates inside a new **`ArmTemplate`** folder on the agent VM.
+5. **Publish Pipeline Artifact (`PublishPipelineArtifact@1`):** Uploads the `ArmTemplate` folder from the temporary agent VM into Azure DevOps (`publishLocation: pipeline`) so the CD stage can use it.
+
+## 7.6 Variable Groups (Library)
+* **Where:** **Pipelines → Library → + Variable group**.
+* Create **`dev_group`** with variables:
+  * `resource_group` → `adf-cicd-dev`
+  * `data_factory` → `adf-ansh-dev`
+  * `subscription_id` → *(your Azure Subscription ID)*
+* **Best Practice (Stage-Scoped Variables):** Always load variable groups **inside each Stage** (not globally at the top of the file). This lets you reuse the exact same variable names (`resource_group`, `data_factory`) across `dev_group`, `qa_group`, and `prod_group` without naming conflicts.
+* Reference variables in YAML using `$(variable_name)`.
+
+## 7.7 Running the CI Pipeline & Inspecting the Artifact
+1. Go to **Pipelines → Create Pipeline → Azure Repos Git → Existing Azure Pipelines YAML file** → select `/cicd/cicd_pipeline.yml`.
+2. Save and **Run pipeline** (on the first run, click **View → Permit** to authorize access to the variable group).
+3. Once green, click **1 artifact produced** → expand **`ArmTemplate`**:
+   * `ARMTemplateForFactory.json`
+   * `ARMTemplateParametersForFactory.json`
+   * **`PrePostDeploymentScript.ps1`** *(Bonus!)* — A Microsoft-provided PowerShell script automatically included with automated CI builds (not generated by manual Publish) that handles stopping/starting triggers and deleting removed ADF objects during CD.
