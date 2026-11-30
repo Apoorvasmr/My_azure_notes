@@ -78,3 +78,62 @@ Even though ADF uses a drag-and-drop UI, everything you build is stored as **cod
 * **Approval Gate (Before Prod):**
   * Code is **never** deployed directly to Production without verification.
   * An **Approval Gate** pauses the CD pipeline until QA/business users verify the data and explicitly approve the release to **Prod ADF**.
+
+# 2. Azure Data Factory, Data Lake, & Key Vaults
+
+## 2.1 Resource Groups & Multi-Environment Setup
+* **Resource Group:** A logical container (like a folder or directory) in Azure used to group and manage related resources for a project.
+* **Industry Standard Practice:** Create **three separate Resource Groups** to isolate environments:
+  1. `adf-cicd-dev` (Development)
+  2. `adf-cicd-qa` (Quality Assurance / Testing)
+  3. `adf-cicd-prod` (Production)
+
+## 2.2 Core Azure Resources (Created in Dev)
+
+| Resource | Naming Example | Purpose & Key Settings |
+| :--- | :--- | :--- |
+| **Azure Data Factory (V2)** | `adf-dev` | Orchestrates data pipelines. **Skip Git configuration** during creation (we configure it later). |
+| **Azure Data Lake Storage Gen2** | `storagedev` | Stores raw/processed data. Choose **LRS** (Locally Redundant Storage) and **MUST enable `Hierarchical namespace`** under the *Advanced* tab (otherwise it is just Blob Storage, not a Data Lake). Create a `raw` container inside it. |
+| **Azure Key Vault** | `key-dev` | Securely stores secrets, passwords, and sensitive credentials so they are **never hardcoded** in pipelines. |
+
+> **Tip (Naming Convention):** In real-world projects, always include the **service**, **project/domain/org name**, and **environment** (e.g., `adf-<project>-dev`).
+
+## 2.3 Access Control (IAM) & Managed Identities
+* **The Problem:** ADF, Data Lake, and Key Vault are separate, protected Azure resources. By default, ADF **cannot** read from or write to Data Lake or Key Vault.
+* **Access Control (IAM / RBAC):** Role-Based Access Control permissions that allow one resource (or user) to access another.
+* **Authentication Options:** Access Keys, Service Principal, or **Managed Identity**.
+* **System-Assigned Managed Identity (Recommended by Azure):**
+  * Automatically created by Azure whenever you create a resource (like ADF) and linked to its lifecycle.
+  * Has a unique **Object ID** (found under ADF → **Settings → Managed identities**).
+  * Always prefer **System-Assigned** over **User-Assigned** managed identities for ADF.
+
+```mermaid
+flowchart LR
+    ADF["Azure Data Factory<br/>(adf-ansh-dev)<br/>+ System-Assigned Managed Identity"]
+    ADLS["Azure Data Lake Gen2<br/>(storageanshdev)<br/>Container: raw"]
+    KV["Azure Key Vault<br/>(key-ansh-dev)"]
+
+    ADF -->|"RBAC: Storage Blob Data Contributor"| ADLS
+    ADF -->|"Vault Access Policy / IAM"| KV
+```
+## 2.4 Configuring Permissions Step-by-Step
+
+### A. Allow ADF to Access Data Lake (ADLS Gen2)
+1. Open the Storage Account (`storagedev`) → **Access Control (IAM)** → **+ Add** → **Add role assignment**.
+2. Select Role: **`Storage Blob Data Contributor`**.
+3. Assign access to: **Managed identity** → **+ Select members** → Category: **Data Factory** → select `adf-dev`.
+4. Click **Review + assign**.
+
+### B. Configure Azure Key Vault Access
+Key Vault is "double secured"—even the user who created it gets an RBAC error (`operation is not allowed by RBAC`) when trying to create secrets.
+1. **Grant yourself access to create secrets:**
+   * Go to Key Vault → **Access Control (IAM)** → **Add role assignment**.
+   * Select Role: **`Key Vault Administrator`** → assign it to your own user account.
+2. **Switch Access Configuration:**
+   * Go to Key Vault → **Settings → Access configuration**.
+   * Change from *Azure role-based access control* to **`Vault access policy`** and click **Apply** (this allows ADF Web Activities to make API calls to Key Vault).
+
+## 2.5 Viewing ARM Templates in Azure & ADF Studio
+* **In Azure Portal:** After deploying any resource, go to **Deployments → Template** to see the underlying **ARM Template (JSON)** that Azure used to create it.
+* **In ADF Studio:** Launch Studio → **Manage → ARM template → Export ARM template**.
+  * This downloads JSON files representing your ADF resources (linked services, pipelines, datasets, triggers)—not UI HTML, just the **Infrastructure as Code (IaC)** definitions.
