@@ -61,8 +61,8 @@ flowchart TB
         LIVE --> ARM_DEV["ARM Template<br/>(Code behind ADF)"]
         GIT --> MAIN["main"]
 
-        MAIN --> RAHUL["Feat/rahul<br/>(Commits)"]
-        MAIN --> SAHIL["Feat/sahil<br/>(Commits)"]
+        MAIN --> RAHUL["(Commits 1)"]
+        MAIN --> SAHIL["(Commits 2)"]
 
         RAHUL --> MAIN_M["main<br/>(Merged)"]
         SAHIL --> MAIN_M
