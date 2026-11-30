@@ -137,3 +137,182 @@ Key Vault is "double secured"—even the user who created it gets an RBAC error 
 * **In Azure Portal:** After deploying any resource, go to **Deployments → Template** to see the underlying **ARM Template (JSON)** that Azure used to create it.
 * **In ADF Studio:** Launch Studio → **Manage → ARM template → Export ARM template**.
   * This downloads JSON files representing your ADF resources (linked services, pipelines, datasets, triggers)—not UI HTML, just the **Infrastructure as Code (IaC)** definitions.
+
+# 3. Azure DevOps Setup
+
+## 3.1 Accessing Azure DevOps (ADO)
+* **Best Practice:** Always access and create your Azure DevOps account **directly from your Azure Portal** (search `Azure DevOps` in the Azure Portal search bar) using the **exact same email ID** (root user) as your Azure subscription.
+* This keeps your Azure DevOps workspace automatically linked to your Azure Portal resources.
+
+## 3.2 Organization & Default Directory (Critical Step)
+* **Organization:** The top-level container in Azure DevOps that holds all your projects, repositories, and pipelines.
+* **Default Directory vs. Microsoft Account:**
+  * On the left-hand side of the Azure DevOps setup page, there is a directory dropdown that defaults to **Microsoft Account**.
+  * You **MUST switch it to `Default Directory`** before clicking **Create new organization** (because `Default Directory` is the directory linked to your Azure Portal account).
+* **Common Gotcha:** If you log in the next day and your organization seems to have disappeared (showing *Create new organization* instead), check the left dropdown—it likely switched back to `Microsoft Account`. Switch it back to `Default Directory` to see your organization.
+* **How to Fix if You Created It Under the Wrong Directory:**
+  1. Go to **Organization settings** (bottom-left).
+  2. Click **Microsoft Entra**.
+  3. Click **Disconnect directory**, then reconnect it to **`Default Directory`**.
+
+## 3.3 Creating a Project & Key ADO Sections
+1. Inside your Organization, click **+ New project**.
+2. Enter a project name (e.g., `adf-cicd`).
+3. Expand **Advanced**:
+   * **Version control:** `Git`
+   * **Work item process:** `Agile` (or `Basic`)
+4. Click **Create**.
+
+### Key Sections for Data Engineers
+While Azure DevOps also has project-management boards (similar to Jira), Data Engineers primarily work in **two core areas**:
+
+| Section | Sub-Areas Used | Purpose |
+| :--- | :--- | :--- |
+| **Repos** | Files, Branches, Pull Requests | Stores ADF code, YAML files, and manages Git branching. |
+| **Pipelines** | **Pipelines**, **Environments**, **Library** | **Pipelines:** Runs YAML CI/CD workflows.<br>**Environments:** Manages Prod approval gates.<br>**Library:** Stores Variable Groups (environment variables). |
+
+> **Why "Releases" Is Hidden / Not Used:** Classic **Release Pipelines** (along with Task Groups and Deployment Groups) are legacy/outdated and turned off by default in newer ADO projects. Microsoft and the industry now standardize on **YAML-based pipelines** because they are easier to version-control and maintain long-term.
+
+## 3.4 Creating a Git Repository
+* Creating a project automatically creates a default repo with the same name, but you can create a dedicated repo for your ADF project:
+  1. Go to **Repos** → click the repository dropdown at the top → **+ New repository**.
+  2. Name it (e.g., `adf_cicd_repo`).
+  3. Keep **Add a README** checked (ensures the repository has at least one initial commit).
+  4. Click **Create**.
+* **Default Branch:** Under **Repos → Branches**, Azure DevOps automatically creates the **`main`** branch.
+
+```mermaid
+flowchart LR
+    DIR["Default Directory<br/>(Linked to Azure Portal)"] --> ORG["ADO Organization"]
+    ORG --> PROJ["Project<br/>(adf-cicd)"]
+    PROJ --> REPO["Repos<br/>(adf_cicd_repo -> main branch)"]
+    PROJ --> PIPE["Pipelines<br/>(Pipelines / Environments / Library)"]
+```
+# 4. Configure Git With Azure Data Factory
+
+## 4.1 Before vs. After Connecting Git
+* **Before Git:** The top-left dropdown in ADF Studio only shows **`Data Factory`** (no branches, no Live Mode separation).
+* **After Git:** ADF Studio syncs with your Azure DevOps repo and unlocks **`main`**, **Feature Branches**, **`adf_publish`**, and **`Data Factory (Live Mode)`**.
+
+## 4.2 Connecting ADF to Azure DevOps Git
+1. Open **ADF Studio** → **Manage** (toolbox icon) → **Git configuration** → **Configure**.
+2. **Repository type:** Select **Azure DevOps Git** → **Continue**.
+3. Select your **Azure Active Directory** (Default Directory is auto-fetched), **Organization name**, **Project name**, and **Repository name** (`adf_cicd_repo`).
+4. Configure the key repository properties:
+
+| Property | Value / Setting | Explanation |
+| :--- | :--- | :--- |
+| **Collaboration branch** | `main` | The primary branch where all developers merge their completed work. |
+| **Publish branch** | `adf_publish` *(default)* | A special branch **managed by Azure** (developers have zero direct edit access). Whenever you click **Publish**, ADF automatically stores the generated ARM template artifacts here. |
+| **Import existing resources** | Checked *(if needed)* | Best practice is to configure Git *before* building pipelines. If you already built resources in ADF beforehand, checking this box imports them into the Git repo automatically. |
+
+5. Click **Apply**.
+
+> **Important Note on `adf_publish`:** Even though `adf_publish` appears in the ADF dropdown (greyed out), it will **not** appear in Azure DevOps → **Repos → Branches** yet. Azure creates it automatically the **first time you click Publish**.
+
+## 4.3 Protecting the `main` Branch (Branch Policy)
+* By default, developers *can* edit `main` directly—which defeats the purpose of isolated development.
+* **Branch Policy:** A rule in Azure DevOps that locks `main` so no one can push changes directly; all changes must go through a **Pull Request (PR)** and review.
+
+**How to Enable Branch Policy in ADO:**
+1. Go to **Azure DevOps → Repos → Branches**.
+2. Click the three dots (`...`) next to **`main`** → **Branch policies**.
+3. Toggle ON **Require a minimum number of reviewers** → set to **`1`**.
+4. Check **Allow requestors to approve their own changes** *(only for solo practice/learning; disabled in real team projects)*.
+
+## 4.4 Creating a Feature Branch from ADF Studio
+Once Git is connected, developers don't even need to leave ADF Studio to create branches:
+1. In ADF Studio, click the top-left branch dropdown (`main`) → **+ New branch**.
+2. Enter a branch name (e.g., `feat_ansh`), base it on `main`, and click **Create**.
+3. All pipelines, datasets, and triggers built in the **Author** tab now live strictly inside `feat_ansh` without affecting `main` or other developers.
+
+### Verifying the Sync in Azure DevOps
+* **Repos → Branches:** `feat_ansh` appears automatically because ADF is live-synced with ADO.
+* **Repos → Files:** You will see a `factory/` folder containing a JSON file for your Data Factory (storing metadata like region/location and system-assigned managed identity).
+
+```mermaid
+flowchart LR
+    ADO["Azure DevOps Repo<br/>(adf_cicd_repo)"] <-->|"Git Configuration"| ADF["ADF Studio"]
+    ADO --> MAIN["main<br/>(Protected by Branch Policy)"]
+    MAIN -->|"Create New Branch"| FEAT["feat_ansh<br/>(Isolated Dev Work)"]
+    ADF -.->|"Created on First Publish"| PUB["adf_publish<br/>(Azure-Managed)"]
+```
+# 5. Azure Data Factory Ingestion Pipeline
+
+## 5.1 Scenario & Data Source
+* **Goal:** Build a production-style, **dynamic** ingestion pipeline in our feature branch (`feat_aps`) that pulls multiple CSV files (`bookings.csv` and `passengers.csv`) from an HTTP API and lands them into Azure Data Lake Gen2 (`raw` container).
+* **Public API (via GitHub):** A separate GitHub repository is used purely as a free public HTTP API to host the CSV files (simulating a real-world API like Oracle or a hosted server). *Do not confuse this with our Azure DevOps Git repo.*
+
+## 5.2 Linked Services (Connections)
+A **Linked Service** defines the connection string and authentication needed for ADF to connect to an external data store or service.
+
+| Linked Service | Type | Key Configuration & Best Practice |
+| :--- | :--- | :--- |
+| **`ls_adls`** | Azure Data Lake Storage Gen2 | Points to `storageanshdev`. **MUST use `System-assigned managed identity`** (critical for smooth CI/CD deployments across environments). |
+| **`ls_http`** | HTTP | **Base URL:** `https://raw.githubusercontent.com` (the `Raw` file URL up to `.com`). **Authentication:** `Anonymous` (public API). |
+| **`ls_keyvault`** | Azure Key Vault | Points to `key-ansh-dev` using **`System-assigned managed identity`**. Created even for a public API to simulate real-world production setups where passwords/secrets are never hardcoded and Key Vault linked services must be deployed via CI/CD. |
+
+## 5.3 Pipeline Parameters vs. External Parameter File
+Production pipelines should be **dynamic** (not hardcoded/static). There are two types of parameters used here:
+
+### A. Pipeline-Scoped Parameters (Runtime Flags)
+* Defined directly on the pipeline canvas (e.g., `backfill_flag = no`, `incremental_flag = no`).
+* **Purpose:** Used for **on-demand runtime overrides** (e.g., backfilling late-arriving data or running a full load instead of an incremental load) without modifying or redeploying pipeline code.
+* These flags stay the same across Dev, QA, and Prod.
+
+### B. External Parameter File (`params.json` in Data Lake)
+* **Why not hardcode file/URL lists in the pipeline?** In production, new tables or API URLs are added frequently. Storing them in a JSON file inside ADLS Gen2 (`parameters` container → `params.json`) lets you add/edit sources **without changing code or redeploying**.
+* **Structure of `params.json`:**
+```json
+{
+  "params": [
+    {
+      "source_url": "<relative_path>/bookings.csv",
+      "sink_file": "bookings.csv"
+    },
+    {
+      "source_url": "<relative_path>/passengers.csv",
+      "sink_file": "passengers.csv"
+    }
+  ]
+}
+```
+
+## 5.4 Dynamic Pipeline Architecture & Activities
+
+```mermaid
+flowchart LR
+    JSON["ADLS: parameters/params.json"] --> LOOKUP["Lookup Activity<br/>(Get Parameters)"]
+    LOOKUP -->|"@activity('Get Parameters').output.value[0].params"| FOREACH["ForEach Loop"]
+    subgraph FOREACH ["ForEach Activity"]
+        COPY["Copy Data Activity<br/>Source: @item().source_url<br/>Sink: @item().sink_file"]
+    end
+    COPY --> RAW["ADLS: raw/<br/>bookings.csv & passengers.csv"]
+```
+
+1. **Lookup Activity (`Get Parameters`):**
+   * Reads `params.json` using a JSON dataset (`ds_parameters` linked to `ls_adls`).
+   * Returns a `value` array; index `0` contains the `params` list.
+2. **ForEach Activity:**
+   * **Items expression:** `@activity('Get Parameters').output.value[0].params`
+   * Loops through each JSON object in the `params` array.
+3. **Parameterized Datasets & Copy Activity (inside ForEach):**
+   * **Source Dataset (`ds_source`):** HTTP CSV dataset (`ls_http`) with a parameter **`url`** mapped to the *Relative URL*. Inside Copy Activity, pass `@item().source_url`.
+   * **Sink Dataset (`ds_sink`):** ADLS Gen2 CSV dataset (`ls_adls`) pointing to the `raw` container with a parameter **`file`** mapped to the *File name* (always specify the file name to avoid ADF creating unwanted nested folders). Inside Copy Activity, pass `@item().sink_file`.
+4. **Testing (Debug):**
+   * Click **Debug** (prompts to confirm/override runtime flags).
+   * Verify both `bookings.csv` and `passengers.csv` are written into the `raw` container in ADLS Gen2.
+
+## 5.5 Adding a Schedule Trigger
+* **Trigger:** Automates pipeline execution on a schedule (in production, pipelines run on triggers rather than manual runs).
+* Created **`trigger_daily`** (Type: *Schedule*, Recurrence: *Every 1 day*).
+* Leave **Start trigger on creation** unchecked—triggers remain stopped until published.
+
+## 5.6 Merging Changes to `main` via Pull Request (PR)
+* **Rule:** All development so far lives **only** in the feature branch (`feat_ansh`). `main` still has 0 pipelines. Azure **blocks publishing from feature branches**—you can only publish from `main`.
+* **Pull Request (PR) Workflow in Azure DevOps:**
+  1. Go to **Azure DevOps → Repos → Branches** → click **Create a pull request** on `feat_ansh` (merging `feat_ansh` → `main`).
+  2. Add a title (e.g., `Merge changes into main`), assign a reviewer, and click **Create**.
+  3. Reviewer clicks **Approve** → **Complete**.
+  4. Choose **Fast-forward merge** (cleanest merge strategy) and click **Complete merge**.
+  5. **Post-merge behavior:** Azure DevOps automatically **deletes the feature branch** after merging. Refresh ADF Studio, select the existing **`main`** branch, and your pipeline, datasets, linked services, and trigger will now be in `main`.

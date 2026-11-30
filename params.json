@@ -1,0 +1,12 @@
+{
+  "params": [
+    {
+      "source_url": "<relative_path>/bookings.csv",
+      "sink_file": "bookings.csv"
+    },
+    {
+      "source_url": "<relative_path>/passengers.csv",
+      "sink_file": "passengers.csv"
+    }
+  ]
+}
